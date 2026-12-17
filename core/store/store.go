@@ -47,6 +47,11 @@ type Store interface {
 	IngestState(path string) (offset int64, ok bool, err error)
 	SetIngestState(path string, size, mtime, offset int64) error
 
+	// RecordIngestRun notes that an ingest of every source finished now, having
+	// skipped fileErrors unreadable files. It is written even when nothing was
+	// new: that is what tells "nothing was used" from "nothing was ingested".
+	RecordIngestRun(fileErrors int) error
+
 	// UpsertLimitEvents idempotently inserts rate-limit events keyed by the
 	// transcript record uuid. Returns the count newly inserted.
 	UpsertLimitEvents(evs []model.LimitEvent) (inserted int, err error)
@@ -118,6 +123,13 @@ CREATE TABLE IF NOT EXISTS ingest_state (
   mtime       INTEGER,
   last_offset INTEGER,
   updated_at  INTEGER
+);
+
+-- One row: the last ingest that covered every source and finished.
+CREATE TABLE IF NOT EXISTS ingest_runs (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  finished_at INTEGER NOT NULL,
+  file_errors INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS limit_events (
@@ -236,11 +248,20 @@ var addedColumns = []struct{ name, decl string }{
 	{"speed", "TEXT"},
 }
 
-func migrate(db *sql.DB) error {
-	rows, err := db.Query("PRAGMA table_info(usage_records)")
+// queryer is the read side a *sql.DB and a *sql.Tx share.
+type queryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// columnsOf returns the column names of a table, none when it does not exist.
+// table is one of this package's own names, never input.
+func columnsOf(db queryer, table string) (map[string]bool, error) {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer rows.Close()
 	existing := map[string]bool{}
 	for rows.Next() {
 		var (
@@ -250,16 +271,18 @@ func migrate(db *sql.DB) error {
 			dflt        sql.NullString
 		)
 		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
 		existing[name] = true
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return existing, rows.Err()
+}
+
+func migrate(db *sql.DB) error {
+	existing, err := columnsOf(db, "usage_records")
+	if err != nil {
 		return err
 	}
-
 	for _, c := range addedColumns {
 		if existing[c.name] {
 			continue
@@ -331,6 +354,10 @@ const querySelect = `SELECT message_id, request_id, ts, source, entrypoint, host
  FROM usage_records WHERE 1=1`
 
 func (s *sqliteStore) Query(f Filter) ([]model.PricedRecord, error) {
+	return queryRecords(s.db, f)
+}
+
+func queryRecords(db queryer, f Filter) ([]model.PricedRecord, error) {
 	q := querySelect
 	var args []any
 	if f.Since > 0 {
@@ -347,7 +374,7 @@ func (s *sqliteStore) Query(f Filter) ([]model.PricedRecord, error) {
 	}
 	q += " ORDER BY ts"
 
-	rows, err := s.db.Query(q, args...)
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -473,6 +500,16 @@ func (s *sqliteStore) SetIngestState(path string, size, mtime, offset int64) err
 	return err
 }
 
+func (s *sqliteStore) RecordIngestRun(fileErrors int) error {
+	_, err := s.db.Exec(
+		`INSERT INTO ingest_runs (id, finished_at, file_errors) VALUES (1,?,?)
+		 ON CONFLICT(id) DO UPDATE SET
+		   finished_at=excluded.finished_at, file_errors=excluded.file_errors`,
+		time.Now().Unix(), fileErrors,
+	)
+	return err
+}
+
 func (s *sqliteStore) UpsertLimitEvents(evs []model.LimitEvent) (int, error) {
 	if len(evs) == 0 {
 		return 0, nil
@@ -520,6 +557,10 @@ func (s *sqliteStore) UpsertLimitEvents(evs []model.LimitEvent) (int, error) {
 }
 
 func (s *sqliteStore) LimitEvents(since, until int64) ([]model.LimitEvent, error) {
+	return queryLimitEvents(s.db, since, until)
+}
+
+func queryLimitEvents(db queryer, since, until int64) ([]model.LimitEvent, error) {
 	q := `SELECT uuid, ts, source, session_id, status, message, rate_limits_json
 	 FROM limit_events WHERE 1=1`
 	var args []any
@@ -533,7 +574,7 @@ func (s *sqliteStore) LimitEvents(since, until int64) ([]model.LimitEvent, error
 	}
 	q += " ORDER BY ts"
 
-	rows, err := s.db.Query(q, args...)
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -569,6 +610,10 @@ func (s *sqliteStore) AddCalibration(c model.Calibration) (int64, error) {
 }
 
 func (s *sqliteStore) Calibrations(window string) ([]model.Calibration, error) {
+	return queryCalibrations(s.db, window)
+}
+
+func queryCalibrations(db queryer, window string) ([]model.Calibration, error) {
 	q := `SELECT id, created_at, observed_at, resets_at, window, utilization, source, note FROM calibrations`
 	var args []any
 	if window != "" {
@@ -577,7 +622,7 @@ func (s *sqliteStore) Calibrations(window string) ([]model.Calibration, error) {
 	}
 	q += " ORDER BY observed_at DESC, id DESC"
 
-	rows, err := s.db.Query(q, args...)
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

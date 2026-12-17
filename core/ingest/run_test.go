@@ -1,10 +1,13 @@
 package ingest
 
 import (
+	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/claude-usage-lens/core/model"
 	"github.com/nlink-jp/claude-usage-lens/core/platform"
@@ -77,5 +80,78 @@ func TestRun_MissingRootIsNotAnError(t *testing.T) {
 	roots.CoworkRoot = filepath.Join(t.TempDir(), "absent")
 	if _, err := Run(emptyStore(t), roots, pricing.Default(), "h", nil); err != nil {
 		t.Error(err)
+	}
+}
+
+func lastIngest(t *testing.T, path string) store.Freshness {
+	t.Helper()
+	var f store.Freshness
+	if err := store.View(context.Background(), path, func(r store.Reader) (err error) { f, err = r.Freshness(); return }); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// age makes everything stored so far look an hour old, so that what a later
+// run writes is told apart from it.
+func age(t *testing.T, path string) int64 {
+	t.Helper()
+	old := time.Now().Add(-time.Hour).Unix()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		"UPDATE usage_records SET ingested_at = ?", "UPDATE ingest_state SET updated_at = ?", "UPDATE ingest_runs SET finished_at = ?",
+	} {
+		if _, err := db.Exec(q, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return old
+}
+
+// A run over every source is recorded even when it found nothing new. A run
+// over one source, or one that failed, says nothing about the whole store.
+func TestRun_RecordsTheRunsThatCoverEverySource(t *testing.T) {
+	roots := sourceTrees(t)
+	path := filepath.Join(t.TempDir(), "usage.db")
+	run := func(roots platform.Roots, sources map[model.Source]bool) error {
+		st, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		_, err = Run(st, roots, pricing.Default(), "h", sources)
+		return err
+	}
+	if err := run(roots, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	old := age(t, path)
+	if err := run(roots, map[model.Source]bool{model.SourceCode: true}); err != nil {
+		t.Fatal(err)
+	}
+	if f := lastIngest(t, path); f.LastIngest.Unix() != old {
+		t.Error("a run over one source moved the last ingest")
+	}
+
+	broken := roots
+	broken.CoworkRoot = filepath.Join(t.TempDir(), "a-file")
+	write(t, broken.CoworkRoot, "x")
+	if err := run(broken, nil); err == nil {
+		t.Fatal("the broken root should fail the run")
+	}
+	if f := lastIngest(t, path); f.LastIngest.Unix() != old {
+		t.Error("a failed run moved the last ingest")
+	}
+
+	if err := run(roots, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := lastIngest(t, path); f.LastIngest.Unix() <= old {
+		t.Error("a complete run that found nothing new was not recorded")
 	}
 }

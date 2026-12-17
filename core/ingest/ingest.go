@@ -78,17 +78,30 @@ func Reprice(st store.Store, tbl pricing.Table, dryRun bool) (RepriceResult, err
 func Run(st store.Store, roots platform.Roots, tbl pricing.Table, host string, sources map[model.Source]bool) (Result, error) {
 	var res Result
 	var errs []error
-	if sources == nil || sources[model.SourceCode] {
+	if covers(sources, model.SourceCode) {
 		if err := ingestCode(st, roots.CodeRoot, tbl, host, &res); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", model.SourceCode, err))
 		}
 	}
-	if sources == nil || sources[model.SourceCowork] {
+	if covers(sources, model.SourceCowork) {
 		if err := ingestCowork(st, roots.CoworkRoot, host, &res); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", model.SourceCowork, err))
 		}
 	}
-	return res, errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return res, err
+	}
+	// Only a run over both sources says the stored data is current.
+	if covers(sources, model.SourceCode) && covers(sources, model.SourceCowork) {
+		return res, st.RecordIngestRun(res.FileErrors)
+	}
+	return res, nil
+}
+
+// covers reports whether a run restricted to sources reads src; nil is no
+// restriction.
+func covers(sources map[model.Source]bool, src model.Source) bool {
+	return sources == nil || sources[src]
 }
 
 // ingestCode reads Claude Code transcripts incrementally, dedups, prices against
