@@ -10,10 +10,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/nlink-jp/claude-usage-lens/core/collect"
 	"github.com/nlink-jp/claude-usage-lens/core/model"
 )
 
@@ -176,19 +176,10 @@ func parseAuditTime(s string) time.Time {
 }
 
 // DiscoverFiles finds every audit.jsonl under the cowork root. A missing root
-// is not an error (Cowork may not be installed).
+// is not an error (Cowork may not be installed); an unreadable one is.
 func DiscoverFiles(coworkRoot string) ([]string, error) {
-	if coworkRoot == "" {
-		return nil, nil
-	}
-	if fi, err := os.Stat(coworkRoot); err != nil || !fi.IsDir() {
-		return nil, nil
-	}
 	var out []string
-	err := filepath.WalkDir(coworkRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
+	err := collect.WalkRoot(coworkRoot, func(p string, d fs.DirEntry) error {
 		if !d.IsDir() && d.Name() == "audit.jsonl" {
 			out = append(out, p)
 		}

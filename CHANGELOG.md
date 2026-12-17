@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `report --compare` counted the records of the boundary second in both
   periods. The previous period now ends one second before the current one
   begins, and is exactly as long.
+- A source root that exists but cannot be read was taken for an empty one, and
+  `ingest` reported success. It is now an error naming the source; the other
+  source is still ingested. A root that does not exist stays normal.
+- A source root that is itself a symlink was never entered, so nothing under it
+  was ingested.
 
 ### Changed
 

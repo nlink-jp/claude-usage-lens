@@ -3,7 +3,6 @@ package collect
 import (
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -38,16 +37,7 @@ func Discover(codeRoot, coworkRoot string) ([]Discovered, error) {
 	var scanned int
 
 	walk := func(root string, src model.Source, keep func(path string) bool) error {
-		if root == "" {
-			return nil
-		}
-		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			return nil // a missing root is not an error — the product may not be installed
-		}
-		return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil // tolerate unreadable subtrees
-			}
+		return WalkRoot(root, func(p string, d fs.DirEntry) error {
 			scanned++
 			if scanned > maxEntriesScanned {
 				return fmt.Errorf("aborting scan of %q after %d entries — is the source root misconfigured (e.g. set to a filesystem root)? narrow it via config [sources] or --code-root/--cowork-root", root, maxEntriesScanned)

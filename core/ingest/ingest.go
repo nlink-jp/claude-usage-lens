@@ -12,6 +12,8 @@
 package ingest
 
 import (
+	"errors"
+	"fmt"
 	"os"
 
 	"github.com/nlink-jp/claude-usage-lens/core/audit"
@@ -69,19 +71,24 @@ func Reprice(st store.Store, tbl pricing.Table, dryRun bool) (RepriceResult, err
 // Run brings the store up to date from the source roots. sources, when non-nil,
 // restricts ingestion to the given source set. host stamps provenance on every
 // record. Incremental: only changed files are re-read; upserts are idempotent.
+//
+// The two sources are independent: a source that fails — its root is there but
+// cannot be read, say — does not keep the other from being ingested. The error
+// names the source.
 func Run(st store.Store, roots platform.Roots, tbl pricing.Table, host string, sources map[model.Source]bool) (Result, error) {
 	var res Result
+	var errs []error
 	if sources == nil || sources[model.SourceCode] {
 		if err := ingestCode(st, roots.CodeRoot, tbl, host, &res); err != nil {
-			return res, err
+			errs = append(errs, fmt.Errorf("%s: %w", model.SourceCode, err))
 		}
 	}
 	if sources == nil || sources[model.SourceCowork] {
 		if err := ingestCowork(st, roots.CoworkRoot, host, &res); err != nil {
-			return res, err
+			errs = append(errs, fmt.Errorf("%s: %w", model.SourceCowork, err))
 		}
 	}
-	return res, nil
+	return res, errors.Join(errs...)
 }
 
 // ingestCode reads Claude Code transcripts incrementally, dedups, prices against
