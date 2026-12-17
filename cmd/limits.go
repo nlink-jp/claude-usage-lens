@@ -15,27 +15,8 @@ import (
 
 	"github.com/nlink-jp/claude-usage-lens/core/limits"
 	"github.com/nlink-jp/claude-usage-lens/core/model"
-	"github.com/nlink-jp/claude-usage-lens/core/store"
+	"github.com/nlink-jp/claude-usage-lens/core/query"
 )
-
-// consumptionBetween sums store records over [since, until] (unix seconds) on
-// both budget bases. All sources count — the subscription window covers Code
-// and Cowork alike.
-func consumptionBetween(st store.Store, since, until int64) (limits.Consumption, error) {
-	recs, err := st.Query(store.Filter{Since: since, Until: until})
-	var c limits.Consumption
-	for _, r := range recs {
-		c.Add(r)
-	}
-	return c, err
-}
-
-// calibrationConsumption measures the calibration's own anchor span:
-// [window start, observed-at].
-func calibrationConsumption(st store.Store, c model.Calibration, period time.Duration) (limits.Consumption, error) {
-	start, _ := limits.CalibrationWindow(c, period)
-	return consumptionBetween(st, start.Unix(), c.ObservedAt.Unix())
-}
 
 // --- calibrate ---
 
@@ -68,20 +49,21 @@ func runCalibrateAdd(args []string) error {
 		return err
 	}
 
-	loc, err := resolveTZ(*tz)
+	loc, err := query.ParseTZ(*tz)
 	if err != nil {
 		return err
 	}
 	if *resetsAt == "" {
 		return fmt.Errorf("--resets-at is required — it is the reset instant the /usage screen shows")
 	}
-	resetsU, err := parseSince(*resetsAt, loc)
+	now := time.Now()
+	resetsU, err := query.ParseInstant(*resetsAt, loc, now)
 	if err != nil {
 		return fmt.Errorf("bad --resets-at: %w", err)
 	}
-	observedU := time.Now().Unix()
+	observedU := now.Unix()
 	if *at != "" {
-		if observedU, err = parseSince(*at, loc); err != nil {
+		if observedU, err = query.ParseInstant(*at, loc, now); err != nil {
 			return fmt.Errorf("bad --at: %w", err)
 		}
 	}
@@ -110,7 +92,7 @@ func runCalibrateAdd(args []string) error {
 
 	// Derive the caps up front: a window with no locally visible consumption
 	// cannot anchor a cap, and storing such a point would only poison `limits`.
-	calCons, err := calibrationConsumption(st, cal, period)
+	calCons, err := query.CalibrationConsumption(st, cal, period)
 	if err != nil {
 		return err
 	}
@@ -142,7 +124,7 @@ func runCalibrateList(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	loc, err := resolveTZ(*tz)
+	loc, err := query.ParseTZ(*tz)
 	if err != nil {
 		return err
 	}
@@ -173,7 +155,7 @@ func runCalibrateList(args []string) error {
 		row := calRow{ID: c.ID, ObservedAt: c.ObservedAt, ResetsAt: c.ResetsAt,
 			Window: c.Window, Utilization: c.Utilization, Source: c.Source, Note: c.Note}
 		if period, err := limits.Period(c.Window); err == nil {
-			if cons, err := calibrationConsumption(st, c, period); err == nil {
+			if cons, err := query.CalibrationConsumption(st, c, period); err == nil {
 				if caps, err := limits.DeriveCaps(c, cons); err == nil {
 					row.Caps = &caps
 				}
@@ -229,27 +211,6 @@ func runCalibrateRemove(args []string) error {
 
 // --- limits ---
 
-// limitEventJSON is the wire form of a stored rate-limit event.
-type limitEventJSON struct {
-	UUID       string    `json:"uuid"`
-	Timestamp  time.Time `json:"timestamp"`
-	Source     string    `json:"source"`
-	SessionID  string    `json:"session_id"`
-	Status     int       `json:"status"`
-	Message    string    `json:"message,omitempty"`
-	RateLimits string    `json:"rate_limits_json,omitempty"`
-}
-
-// limitsPayload is what `limits --json` emits. Calibrated=false (with no
-// status) means "no usable calibration yet" — the GUI falls back to its
-// assumed budget on that signal, so absence is a state, not an error.
-type limitsPayload struct {
-	Calibrated bool             `json:"calibrated"`
-	Reason     string           `json:"reason,omitempty"` // why not calibrated
-	Status     *limits.Status   `json:"status,omitempty"`
-	Events     []limitEventJSON `json:"limit_events_in_window,omitempty"`
-}
-
 func runLimits(args []string) error {
 	fs := flag.NewFlagSet("limits", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "machine-readable JSON output")
@@ -257,7 +218,7 @@ func runLimits(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	loc, err := resolveTZ(*tz)
+	loc, err := query.ParseTZ(*tz)
 	if err != nil {
 		return err
 	}
@@ -268,7 +229,7 @@ func runLimits(args []string) error {
 	}
 	defer st.Close()
 
-	payload, err := buildLimitsPayload(st, time.Now())
+	payload, err := query.WeeklyLimits(st, time.Now())
 	if err != nil {
 		return err
 	}
@@ -278,57 +239,6 @@ func runLimits(args []string) error {
 	}
 	printLimits(payload, loc)
 	return nil
-}
-
-// buildLimitsPayload assembles the calibrated view: the newest weekly
-// calibration that can derive a cap wins; older ones are only a fallback when
-// the newest window had no visible consumption.
-func buildLimitsPayload(st store.Store, now time.Time) (limitsPayload, error) {
-	cals, err := st.Calibrations(limits.WindowWeekly)
-	if err != nil {
-		return limitsPayload{}, err
-	}
-	if len(cals) == 0 {
-		return limitsPayload{Calibrated: false, Reason: "no calibration recorded"}, nil
-	}
-
-	var lastErr error
-	for _, cal := range cals {
-		period, err := limits.Period(cal.Window)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		calCons, err := calibrationConsumption(st, cal, period)
-		if err != nil {
-			return limitsPayload{}, err
-		}
-		winStart, _ := limits.CurrentWindow(cal.ResetsAt, period, now)
-		current, err := consumptionBetween(st, winStart.Unix(), now.Unix())
-		if err != nil {
-			return limitsPayload{}, err
-		}
-		status, err := limits.BuildStatus(cal, calCons, current, now)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-
-		evs, err := st.LimitEvents(winStart.Unix(), 0)
-		if err != nil {
-			return limitsPayload{}, err
-		}
-		events := make([]limitEventJSON, 0, len(evs))
-		for _, e := range evs {
-			events = append(events, limitEventJSON{
-				UUID: e.UUID, Timestamp: e.Timestamp, Source: string(e.Source),
-				SessionID: e.SessionID, Status: e.Status, Message: e.Message,
-				RateLimits: e.RateLimitsJSON,
-			})
-		}
-		return limitsPayload{Calibrated: true, Status: &status, Events: events}, nil
-	}
-	return limitsPayload{Calibrated: false, Reason: fmt.Sprintf("no usable calibration: %v", lastErr)}, nil
 }
 
 // humanDuration renders a duration as days + hours + minutes — "6d 6h59m" is
@@ -345,7 +255,7 @@ func humanDuration(d time.Duration) string {
 	return fmt.Sprintf("%dh%02dm", h, m)
 }
 
-func printLimits(p limitsPayload, loc *time.Location) {
+func printLimits(p query.Limits, loc *time.Location) {
 	if !p.Calibrated {
 		fmt.Printf("not calibrated (%s)\n\n", p.Reason)
 		fmt.Println("Read the official percentage from Claude Code's /usage screen, then:")
