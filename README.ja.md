@@ -50,6 +50,7 @@ claude-usage-lens verify     自前計算を Cowork audit.jsonl (ground truth) �
 claude-usage-lens doctor     解決したソース/ストア/config パスを診断
 claude-usage-lens watch      ポーリング継続取込・コスト差分をライブ表示
 claude-usage-lens daemon     定期取込サービスの install/uninstall/status (macOS launchd)
+claude-usage-lens mcp        蓄積した使用量をエージェントに読ませる（読み取り専用の MCP サーバー、stdio）
 claude-usage-lens version    バージョン表示
 ```
 
@@ -169,7 +170,8 @@ claude-usage-lens verify
 ```
 
 `report` フラグ:
-- **期間**: `--since`（`2026-07-01` | `2026-07-01T09:00` | RFC3339 | `7d` | `today`）, `--until`
+- **期間**: `--since`（`2026-07-01` | `2026-07-01T09:00` | RFC3339 | `7d` | `today`）,
+  `--until`（同じ書き方で、その時点を含む。日付だけ、または `today` ならその日の終わりまで）
 - **タイムゾーン**: `--tz local|utc|<IANA>`（既定 **local**）— `today`・`--since`/`--until`・
   日/時/週/月の区切りに使う TZ。保存タイムスタンプは絶対時刻のままで、区切りだけが変わります。
   旧来の UTC 挙動は `--tz utc`（例: 異なる TZ のマシンを跨いだ集計）。
@@ -190,6 +192,42 @@ claude-usage-lens report --since 7d --summary                # 日平均・ピ�
 claude-usage-lens report --since 7d --compare                # 今週 vs 先週（Δ%）
 claude-usage-lens report --since 3d --model opus --group-by day
 ```
+
+### MCP サーバー
+
+`claude-usage-lens mcp` で、蓄積した使用量をエージェントが stdio 経由で読めます
+（[ADR-0002](docs/ja/adr/0002-mcp-server.ja.md)）:
+
+```bash
+claude mcp add claude-usage-lens -- claude-usage-lens mcp
+```
+
+クライアントの設定ファイルに書く場合は次のとおりです。デスクトップアプリはシェルの
+`PATH` を見ないことがあるので、フルパス（`which claude-usage-lens`）で書きます:
+
+```json
+{
+  "mcpServers": {
+    "claude-usage-lens": { "command": "/opt/homebrew/bin/claude-usage-lens", "args": ["mcp"] }
+  }
+}
+```
+
+| ツール | 答えるもの |
+|------|---------|
+| `get_summary` | 期間の合計（既定は今日）。直前の同じ長さの期間も並べられる |
+| `get_report` | 時 / 日 / 週 / 月 / セッション / プロジェクト / モデル / エントリポイント別の内訳を 1 ページずつ |
+| `get_limits` | 校正した週次の利用枠。推計であり、公式の残量ではない |
+| `get_usage` | 説明書: 引数、ページのめくり方、誤りの表（使用量そのものではない） |
+
+- **読むだけです。** 取り込み、トランスクリプトの読み取り、ファイルの書き込み、通信は
+  しません。書き込みを禁じたサンドボックスの中でも動きます。ストアを新しく保つのは
+  GUI・`watch`・`daemon` の役目です。答えには必ず最後の取り込み時刻が付き、30 分を
+  超えると注意書きも付きます。
+- **答えの行き先。** 答えは、エージェントが使うモデルの提供者へ渡ります。答えには
+  トークン数と時刻のほかに、**プロジェクトのパスとセッション ID** が入ります。
+  プロンプトと返答はストアに無いので、答えに入ることはありません。サーバーを
+  登録しなければ、何も変わりません。
 
 ### doctor
 

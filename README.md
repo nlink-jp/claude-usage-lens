@@ -51,6 +51,7 @@ claude-usage-lens verify     Cross-check computed cost against Cowork audit.json
 claude-usage-lens doctor     Diagnose resolved source/store/config paths
 claude-usage-lens watch      Poll and ingest continuously, printing live cost deltas
 claude-usage-lens daemon     Install/uninstall/status a periodic-ingest service (macOS launchd)
+claude-usage-lens mcp        Serve the stored usage to an agent (read-only MCP server, stdio)
 claude-usage-lens version    Print the version
 ```
 
@@ -174,7 +175,8 @@ claude-usage-lens verify
 ```
 
 `report` flags:
-- **Period**: `--since` (`2026-07-01` | `2026-07-01T09:00` | RFC3339 | `7d` | `today`), `--until`
+- **Period**: `--since` (`2026-07-01` | `2026-07-01T09:00` | RFC3339 | `7d` | `today`),
+  `--until` (the same forms, included; a bare date or `today` runs to the end of that day)
 - **Timezone**: `--tz local|utc|<IANA>` (default **local**) — the zone for
   `today`, `--since`/`--until`, and day/hour/week/month boundaries. Stored
   timestamps stay absolute; only the buckets shift. Use `--tz utc` for the old
@@ -196,6 +198,42 @@ claude-usage-lens report --since 7d --summary                # daily avg, peak, 
 claude-usage-lens report --since 7d --compare                # this week vs last week (Δ%)
 claude-usage-lens report --since 3d --model opus --group-by day
 ```
+
+### MCP server
+
+`claude-usage-lens mcp` lets an agent read the stored usage over stdio
+([ADR-0002](docs/en/adr/0002-mcp-server.md)):
+
+```bash
+claude mcp add claude-usage-lens -- claude-usage-lens mcp
+```
+
+Or in a client's configuration — a desktop app may not search your shell's
+`PATH`, so give the full path (`which claude-usage-lens`):
+
+```json
+{
+  "mcpServers": {
+    "claude-usage-lens": { "command": "/opt/homebrew/bin/claude-usage-lens", "args": ["mcp"] }
+  }
+}
+```
+
+| Tool | Answers |
+|------|---------|
+| `get_summary` | Totals of a period (default today), optionally beside the period before |
+| `get_report` | A breakdown by hour / day / week / month / session / project / model / entrypoint, a page at a time |
+| `get_limits` | The calibrated weekly quota — an estimate, never the official remaining quota |
+| `get_usage` | The manual: every argument, paging, the error table (not the usage itself) |
+
+- **It only reads.** It never ingests, opens a transcript, writes a file or uses
+  the network, and it works in a sandbox that forbids writing. Something else
+  must keep the store current: the GUI, `watch`, or `daemon`. Every answer says
+  when the last ingest was, with a note once it is over 30 minutes old.
+- **Where the answers go.** An answer reaches the provider of the model your
+  agent runs on. Answers hold **project paths and session ids**, with token
+  counts and times. Prompts and replies are not in the store, so they cannot be
+  in an answer. Nothing changes unless you register the server.
 
 ### doctor
 

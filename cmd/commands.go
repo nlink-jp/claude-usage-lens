@@ -32,13 +32,16 @@ import (
 
 // --- shared helpers ---
 
+// dbName is the store's file in the data dir.
+const dbName = "usage.db"
+
 // openStore opens the durable store at the OS-standard data dir.
 func openStore() (store.Store, string, error) {
 	dataDir, err := platform.DataDir()
 	if err != nil {
 		return nil, "", err
 	}
-	dbPath := filepath.Join(dataDir, "usage.db")
+	dbPath := filepath.Join(dataDir, dbName)
 	st, err := store.Open(dbPath)
 	return st, dbPath, err
 }

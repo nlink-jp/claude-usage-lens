@@ -43,6 +43,8 @@ func Execute(version string) {
 		err = runWatch(args)
 	case "daemon":
 		err = runDaemon(args)
+	case "mcp":
+		err = runMCP(args, version)
 	case "version", "-v", "--version":
 		fmt.Printf("claude-usage-lens %s\n", version)
 		return
@@ -79,6 +81,7 @@ Commands:
   doctor     Diagnose resolved source/store/config paths (cross-OS verification)
   watch      Poll and ingest continuously, printing live cost deltas
   daemon     Install/uninstall/status a periodic-ingest service (macOS launchd)
+  mcp        Serve the stored usage to an agent as a read-only MCP server (stdio)
   version    Print the version
 
 Run 'claude-usage-lens <command> -h' for command-specific flags.

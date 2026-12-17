@@ -11,7 +11,8 @@ same core.
 Current state: **Phase 2 complete** — every CLI command works end-to-end:
 `ingest`, `reprice`, `report` (period analysis), `sessions`, `calibrate` /
 `limits` (real-quota calibration, ADR-0001), `models`, `verify`, `doctor`,
-`watch` (poll + incremental ingest, live deltas), `daemon` (macOS launchd). All
+`watch` (poll + incremental ingest, live deltas), `daemon` (macOS launchd), `mcp`
+(read-only MCP server, ADR-0002). All
 core packages tested. Phase 3 (GUI) shipped as the separate
 `claude-usage-lens-gui` (native SwiftUI, not Wails).
 
@@ -50,9 +51,13 @@ core/                   reusable, OS-neutral core (imported by CLI and future GU
   limits/               calibration math: window cadence, cap derivation [tested]
   store/                SQLite persistence (modernc.org/sqlite) [tested]
   audit/                parse Cowork audit.jsonl ground-truth cost [tested]
+  query/                what a question selects and computes: range parsing, filters,
+                        period comparison, weekly limits — shared by CLI and MCP [tested]
   platform/             build-tagged OS paths: paths_{darwin,windows,linux}.go [tested]
+internal/mcpserver/     the MCP tools: argument reading, answer shapes, error codes,
+                        usage.md (the manual get_usage returns) [tested]
 docs/{en,ja}/           RFP (canonical design)
-docs/{en,ja}/adr/       ADRs (0001 = real-quota calibration)
+docs/{en,ja}/adr/       ADRs (0001 = real-quota calibration, 0002 = MCP server)
 ```
 
 ## Conventions & deliberate choices (gotchas)
@@ -166,6 +171,22 @@ docs/{en,ja}/adr/       ADRs (0001 = real-quota calibration)
   the payload has never been observed populated, so interpret nothing from it.
   `limits --json` (`calibrated: false` ⇒ fall back) is the GUI's contract —
   change it in lockstep with `claude-usage-lens-gui`.
+
+- **A question is answered in `core/query`, once (ADR-0002 §7).** The CLI and the
+  MCP server both call it. Put no filter, range rule or sum in `cmd` or
+  `internal/mcpserver`: that is how the two start to disagree. The CLI's `--json`
+  is the GUI's contract and does not follow the MCP answers, or they it.
+- **`mcp` only reads.** `store.View` opens the store without creating or changing
+  a file (`mode=ro` with a `-wal`, `immutable=1` without, then a second look that
+  rereads if the file changed). Never use `store.Open` there: it creates the
+  directory, migrates and changes modes. A new column the answers need goes into
+  `view.go`'s `requiredColumns`, so that an old store says `store_outdated`.
+- **`ingest_runs` is written only by a run over both sources that did not fail.**
+  Anything else would claim the store is current when it is not. Freshness takes
+  the newest of it, the offsets and the rows, because a GUI may bundle an older
+  CLI that does not write it.
+- **A source root that exists and cannot be read is an error**
+  (`collect.WalkRoot`), a missing one is not, and a symlinked one is entered.
 
 ## Testing strategy
 

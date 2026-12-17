@@ -48,6 +48,8 @@ make build-all  # cross-compile release platforms (darwin arm64 only; CGO-free)
 - `core/aggregate` — group-by roll-up
 - `core/limits` — real-quota calibration math (ADR-0001, tested)
 - `core/store` — SQLite persistence (usage, limit events, calibrations)
+- `core/query` — range parsing, filters, comparison, weekly limits (CLI + MCP)
+- `internal/mcpserver` — the read-only MCP tools (ADR-0002)
 - `core/platform` — OS-specific source roots / config / data dirs (tested)
 
 ## Design references
@@ -55,3 +57,5 @@ make build-all  # cross-compile release platforms (darwin arm64 only; CGO-free)
 - [`docs/ja/claude-usage-lens-rfp.ja.md`](docs/ja/claude-usage-lens-rfp.ja.md) (primary)
 - [`docs/en/claude-usage-lens-rfp.md`](docs/en/claude-usage-lens-rfp.md)
   — approved RFP; canonical source for scope decisions
+- ADR-0002 MCP server: [`docs/ja/adr/0002-mcp-server.ja.md`](docs/ja/adr/0002-mcp-server.ja.md)
+  / [`docs/en/adr/0002-mcp-server.md`](docs/en/adr/0002-mcp-server.md)
