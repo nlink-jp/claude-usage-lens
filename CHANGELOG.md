@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `--since=-5d` was read as five days in the future, so `report` printed an
+  empty result and exited 0. A negative relative range, or one over a century,
+  is now an error — in `calibrate add --resets-at` and `--at` too.
+
 ### Changed
 
 - `make package` runs `govulncheck ./...` first (`make vuln`) and stops on a
