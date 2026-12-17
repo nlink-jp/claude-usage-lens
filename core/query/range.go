@@ -95,8 +95,11 @@ func ParseInstant(s string, loc *time.Location, now time.Time) (int64, error) {
 }
 
 // ParseEnd is ParseInstant for the end of a range: a bare date is taken
-// inclusively (its last second in loc); a datetime is exact.
+// inclusively (its last second in loc), and so is "today"; a datetime is exact.
 func ParseEnd(s string, loc *time.Location, now time.Time) (int64, error) {
+	if strings.TrimSpace(s) == "today" {
+		s = now.In(loc).Format("2006-01-02")
+	}
 	if t, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(s), loc); err == nil {
 		// By the calendar, not by 24 hours: a day that starts or ends daylight
 		// saving is 23 or 25 hours long.

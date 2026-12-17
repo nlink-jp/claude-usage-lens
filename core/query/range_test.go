@@ -121,6 +121,24 @@ func TestParseEnd_EndOfDayAcrossDST(t *testing.T) {
 	}
 }
 
+// "today" as an end is a date, so it includes today: read as its midnight, it
+// left out the very day it names, and since today until today was one second.
+func TestParseEnd_TodayIncludesToday(t *testing.T) {
+	for _, loc := range []*time.Location{time.UTC, time.FixedZone("ahead", 9*3600)} {
+		today, err := ParseEnd("today", loc, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		date, err := ParseEnd(testNow.In(loc).Format("2006-01-02"), loc, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if today != date || today < testNow.Unix() {
+			t.Errorf("%s: until today = %d, until that date = %d", loc, today, date)
+		}
+	}
+}
+
 // A query includes both ends, so the two periods must not share the boundary
 // second, and must be equally long.
 func TestRangePrevious(t *testing.T) {

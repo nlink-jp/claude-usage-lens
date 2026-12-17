@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A bare `--until` date always ended 24 hours after its midnight, so on the day
   daylight saving starts or ends the range ran an hour into the next day or
   stopped an hour short. It now ends with that calendar day.
+- `--until today` stopped at today's midnight and left today out. It now runs to
+  the end of today, as a date written out does.
 - `report --compare` counted the records of the boundary second in both
   periods. The previous period now ends one second before the current one
   begins, and is exactly as long.
