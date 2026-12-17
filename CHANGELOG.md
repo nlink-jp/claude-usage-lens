@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   source is still ingested. A root that does not exist stays normal.
 - A source root that is itself a symlink was never entered, so nothing under it
   was ingested.
+- A data directory with `?` in its path put the store somewhere else. The path
+  is now handed to SQLite escaped.
 
 ### Changed
 

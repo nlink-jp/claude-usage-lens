@@ -9,8 +9,10 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
@@ -170,7 +172,7 @@ func Open(path string) (Store, error) {
 		// untouched) so the WAL/SHM sidecars aren't exposed. Best-effort.
 		_ = os.Chmod(dir, dirPerms)
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +200,26 @@ func Open(path string) (Store, error) {
 		_ = os.Chmod(path, dbFilePerms)
 	}
 	return &sqliteStore{db: db}, nil
+}
+
+// dsn names the store file to the driver. The driver takes a connection string,
+// so a bare path with "?" in it would be cut there and the store created
+// somewhere else.
+func dsn(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return fileURI(filepath.ToSlash(path))
+}
+
+// fileURI is the file: URI of an absolute, slash-separated path, escaped. A
+// Windows path ("C:/…") gets the leading slash that keeps its drive out of the
+// URI's authority.
+func fileURI(slashed string) string {
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return (&url.URL{Scheme: "file", Path: slashed}).String()
 }
 
 // addedColumns are columns introduced after the first release. `CREATE TABLE IF
