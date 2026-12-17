@@ -375,8 +375,7 @@ func runReport(args []string) error {
 		if until == 0 {
 			until = time.Now().Unix()
 		}
-		span := until - sinceU
-		prev, err := load(sinceU-span, sinceU)
+		prev, err := load(previousRange(sinceU, until))
 		if err != nil {
 			return err
 		}
@@ -433,6 +432,14 @@ func runReport(args []string) error {
 	}
 	printReport(os.Stdout, rows, *breakdown)
 	return nil
+}
+
+// previousRange is the equally long range that ends where [since, until] begins.
+// A query includes both ends, so the previous range stops one second earlier;
+// sharing that second would count its records in both. It never reaches 0,
+// which a query reads as "unbounded".
+func previousRange(since, until int64) (int64, int64) {
+	return max(since-(until-since)-1, 1), max(since-1, 1)
 }
 
 // earliestTimestamp returns the oldest non-zero record timestamp (UTC), or the
