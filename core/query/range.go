@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nlink-jp/claude-usage-lens/core/calendar"
 )
 
 // Range is a span of time in unix seconds. Both ends are included; 0 means
@@ -52,6 +54,10 @@ func ParseTZ(s string) (*time.Location, error) {
 // enough that the calendar arithmetic cannot overflow.
 const maxRelativeDays = 36500
 
+// dateLayout is a bare date. It is read without a zone: where the clocks skip
+// its midnight, reading it in one gives an instant of the day before.
+const dateLayout = "2006-01-02"
+
 // ParseInstant interprets an absolute date (YYYY-MM-DD, its midnight), a
 // datetime, RFC 3339, a relative "Nd" counted back from now, or "today", in
 // loc. Empty means unbounded (0).
@@ -64,7 +70,7 @@ func ParseInstant(s string, loc *time.Location, now time.Time) (int64, error) {
 	switch {
 	case s == "today":
 		y, m, d := now.Date()
-		return time.Date(y, m, d, 0, 0, 0, 0, loc).Unix(), nil
+		return calendar.DayStart(y, m, d, loc).Unix(), nil
 	case strings.HasSuffix(s, "d"):
 		n, err := strconv.Atoi(strings.TrimSuffix(s, "d"))
 		if err != nil {
@@ -86,11 +92,11 @@ func ParseInstant(s string, loc *time.Location, now time.Time) (int64, error) {
 				return t.Unix(), nil
 			}
 		}
-		t, err := time.ParseInLocation("2006-01-02", s, loc)
+		d, err := time.Parse(dateLayout, s)
 		if err != nil {
 			return 0, fmt.Errorf("bad date %q (want YYYY-MM-DD[THH:MM[:SS]] | RFC3339 | Nd | today)", s)
 		}
-		return t.Unix(), nil
+		return calendar.DayStart(d.Year(), d.Month(), d.Day(), loc).Unix(), nil
 	}
 }
 
@@ -98,12 +104,12 @@ func ParseInstant(s string, loc *time.Location, now time.Time) (int64, error) {
 // inclusively (its last second in loc), and so is "today"; a datetime is exact.
 func ParseEnd(s string, loc *time.Location, now time.Time) (int64, error) {
 	if strings.TrimSpace(s) == "today" {
-		s = now.In(loc).Format("2006-01-02")
+		s = now.In(loc).Format(dateLayout)
 	}
-	if t, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(s), loc); err == nil {
+	if d, err := time.Parse(dateLayout, strings.TrimSpace(s)); err == nil {
 		// By the calendar, not by 24 hours: a day that starts or ends daylight
 		// saving is 23 or 25 hours long.
-		return t.AddDate(0, 0, 1).Add(-time.Second).Unix(), nil
+		return calendar.DayStart(d.Year(), d.Month(), d.Day()+1, loc).Add(-time.Second).Unix(), nil
 	}
 	return ParseInstant(s, loc, now)
 }

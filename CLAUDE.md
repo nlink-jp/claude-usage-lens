@@ -48,6 +48,7 @@ make build-all  # cross-compile release platforms (darwin arm64 only; CGO-free)
 - `core/aggregate` — group-by roll-up
 - `core/limits` — real-quota calibration math (ADR-0001, tested)
 - `core/store` — SQLite persistence (usage, limit events, calibrations)
+- `core/calendar` — when a date begins (never `time.Date(…, 0, 0, 0, 0, loc)`)
 - `core/query` — range parsing, filters, comparison, weekly limits (CLI + MCP)
 - `internal/mcpserver` — the read-only MCP tools (ADR-0002)
 - `core/platform` — OS-specific source roots / config / data dirs (tested)

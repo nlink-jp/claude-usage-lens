@@ -18,6 +18,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A date whose midnight the clocks skip (Chile, Cuba, Egypt) was read as 23:00
+  of the day before.** `--since`, `--until` and `today` then took in an hour of
+  the previous day or left out the last hour of their own, and `--dense` began a
+  day early or lost its last day. A date now begins at the clock change.
+- `--dense` by the hour could lose the last hour where the clocks change by half
+  an hour (Lord Howe Island).
 - `--since=-5d` was read as five days in the future, so `report` printed an
   empty result and exited 0. A negative relative range, or one over a century,
   is now an error — in `calibrate add --resets-at` and `--at` too.

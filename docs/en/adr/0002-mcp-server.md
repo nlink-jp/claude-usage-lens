@@ -190,12 +190,15 @@ What moves to `core/query` has known defects. Each is fixed in its own commit:
    `?` in it gets a different store → an escaped `file:` URI from the function the
    read-only opening uses.
 
-Two more of the same kind turned up during the implementation and were fixed too:
+Three more of the same kind turned up during the implementation and were fixed too:
 
 6. A source that is itself a symlink was not entered and gave zero records → it is
    entered.
 7. `--until today` ended at today's midnight and left today out → it runs to the
    end of the day, as a date written out does.
+8. A date whose midnight daylight saving skips (Chile and others) was read as 23:00
+   of the day before → it begins at its first instant, the clock change
+   (`core/calendar`).
 
 The error of 4 is per source: one that cannot be read does not keep the other from
 being ingested.
@@ -238,7 +241,7 @@ The main tests:
 
 ## Consequences
 
-- nlink-jp/mcp, mcptool and pathguard (through mcptool) become dependencies.
+- nlink-jp/mcp and mcptool become dependencies.
 - The GUI needs no change. Once it bundles the new CLI, the `note` of §3 during
   idle hours goes away. That is a change in the GUI's repository.
 - `mcp-tactics` does not list it: it has no bearing on what an investigated party

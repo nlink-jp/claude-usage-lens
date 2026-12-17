@@ -51,6 +51,7 @@ core/                   reusable, OS-neutral core (imported by CLI and future GU
   limits/               calibration math: window cadence, cap derivation [tested]
   store/                SQLite persistence (modernc.org/sqlite) [tested]
   audit/                parse Cowork audit.jsonl ground-truth cost [tested]
+  calendar/             DayStart: a date's first instant, also where the clocks skip its midnight [tested]
   query/                what a question selects and computes: range parsing, filters,
                         period comparison, weekly limits — shared by CLI and MCP [tested]
   platform/             build-tagged OS paths: paths_{darwin,windows,linux}.go [tested]

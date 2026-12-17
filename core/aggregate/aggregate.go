@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nlink-jp/claude-usage-lens/core/calendar"
 	"github.com/nlink-jp/claude-usage-lens/core/model"
 )
 
@@ -261,8 +262,7 @@ func DenseTimeRows(rows []Row, dim Dimension, start, end time.Time, loc *time.Lo
 		have[r.Key] = r
 	}
 
-	// Enumerate buckets in loc, aligned to the local hour/day boundary. AddDate
-	// handles DST correctly (each step lands on the next local midnight).
+	// Enumerate buckets in loc, aligned to the local hour/day boundary.
 	s := start.In(loc)
 	var cur time.Time
 	var advance func(time.Time) time.Time
@@ -270,19 +270,25 @@ func DenseTimeRows(rows []Row, dim Dimension, start, end time.Time, loc *time.Lo
 		cur = time.Date(s.Year(), s.Month(), s.Day(), s.Hour(), 0, 0, 0, loc)
 		advance = func(t time.Time) time.Time { return t.Add(time.Hour) }
 	} else {
-		cur = time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, loc)
-		advance = func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
+		day := func(t time.Time, n int) time.Time { return calendar.DayStart(t.Year(), t.Month(), t.Day()+n, loc) }
+		cur = day(s, 0)
+		advance = func(t time.Time) time.Time { return day(t, 1) }
 	}
 
 	seen := make(map[string]bool)
 	order := make([]string, 0, len(rows))
-	for !cur.After(end) {
-		if k := key(cur); !seen[k] {
+	add := func(t time.Time) {
+		if k := key(t); !seen[k] {
 			seen[k] = true
 			order = append(order, k)
 		}
-		cur = advance(cur)
 	}
+	for ; !cur.After(end); cur = advance(cur) {
+		add(cur)
+	}
+	// Where the clocks change by half an hour the steps fall off the hour, and
+	// the last one can land past an end that lies early in its bucket.
+	add(end)
 	// Keep any existing keys the enumeration didn't cover (e.g. "unknown").
 	for _, r := range rows {
 		if !seen[r.Key] {
