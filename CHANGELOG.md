@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--since=-5d` was read as five days in the future, so `report` printed an
   empty result and exited 0. A negative relative range, or one over a century,
   is now an error — in `calibrate add --resets-at` and `--at` too.
+- A bare `--until` date always ended 24 hours after its midnight, so on the day
+  daylight saving starts or ends the range ran an hour into the next day or
+  stopped an hour short. It now ends with that calendar day.
 
 ### Changed
 

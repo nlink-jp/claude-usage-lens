@@ -191,7 +191,9 @@ func parseUntil(s string, loc *time.Location) (int64, error) {
 		return 0, nil
 	}
 	if t, err := time.ParseInLocation("2006-01-02", s, loc); err == nil {
-		return t.Add(24*time.Hour - time.Second).Unix(), nil
+		// By the calendar, not by 24 hours: a day that starts or ends daylight
+		// saving is 23 or 25 hours long.
+		return t.AddDate(0, 0, 1).Add(-time.Second).Unix(), nil
 	}
 	return parseSince(s, loc)
 }

@@ -19,3 +19,22 @@ func TestParseSince_RejectsRangesThatCannotBeMeant(t *testing.T) {
 		}
 	}
 }
+
+// A bare --until date ends at that calendar day's last second in the zone. The
+// day is 23 or 25 hours long when daylight saving starts or ends, so adding 24
+// hours overshoots into the next day or stops an hour short.
+func TestParseUntil_EndOfDayAcrossDST(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("tzdata unavailable:", err)
+	}
+	for _, day := range []string{"2026-03-08", "2026-11-01", "2026-07-01"} {
+		u, err := parseUntil(day, ny)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := time.Unix(u, 0).In(ny).Format("2006-01-02T15:04:05"), day+"T23:59:59"; got != want {
+			t.Errorf("parseUntil(%q) = %s, want %s", day, got, want)
+		}
+	}
+}
