@@ -232,7 +232,8 @@ Or in a client's configuration — a desktop app may not search your shell's
   when the last ingest was, with a note once it is over 30 minutes old.
 - **Where the answers go.** An answer reaches the provider of the model your
   agent runs on. Answers hold **project paths and session ids**, with token
-  counts and times. Prompts and replies are not in the store, so they cannot be
+  counts and times; `get_limits` also the text the API answered with when a
+  limit was hit. Prompts and replies are not in the store, so they cannot be
   in an answer. Nothing changes unless you register the server.
 
 ### doctor

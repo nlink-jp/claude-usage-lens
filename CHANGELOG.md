@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of the day before.** `--since`, `--until` and `today` then took in an hour of
   the previous day or left out the last hour of their own, and `--dense` began a
   day early or lost its last day. A date now begins at the clock change.
+- Opening the store while another process read it did not wait for the lock, and
+  `ingest` could fail with `database is locked`. It now waits up to 5 seconds.
+- `report --dense --group-by day` never ended over a date the time zone left out
+  (Samoa, 30 December 2011).
+- `doctor` called a source directory it could not read `[ok]` with 0 entries. It
+  now says `[ERROR]` and why.
 - `--dense` by the hour could lose the last hour where the clocks change by half
   an hour (Lord Howe Island).
 - `--since=-5d` was read as five days in the future, so `report` printed an
@@ -37,7 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   begins, and is exactly as long.
 - A source root that exists but cannot be read was taken for an empty one, and
   `ingest` reported success. It is now an error naming the source; the other
-  source is still ingested. A root that does not exist stays normal.
+  source is still ingested and its result printed, and `watch` goes on. A root
+  that does not exist stays normal.
 - A source root that is itself a symlink was never entered, so nothing under it
   was ingested.
 - A data directory with `?` in its path put the store somewhere else. The path

@@ -131,6 +131,9 @@ func TestRun_RecordsTheRunsThatCoverEverySource(t *testing.T) {
 	}
 
 	old := age(t, path)
+	// There is something new each time: what a partial run stores must not make
+	// the whole store look current.
+	write(t, filepath.Join(roots.CodeRoot, "p", "s2.jsonl"), strings.ReplaceAll(transcriptLine, "msg_1", "msg_2"))
 	if err := run(roots, map[model.Source]bool{model.SourceCode: true}); err != nil {
 		t.Fatal(err)
 	}

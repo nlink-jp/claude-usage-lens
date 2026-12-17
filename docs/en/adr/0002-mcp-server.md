@@ -54,6 +54,11 @@ The server opens the store read-only and touches no transcript. Ingesting,
 - With a `-wal` beside the store it opens `mode=ro`, without one
   `mode=ro&immutable=1`. The latter makes no file beside the store and works in a
   sandbox that forbids writing.
+- Where there is a `-wal` without a `-shm` (a copied pair, say), SQLite makes the
+  `-shm`. The store itself does not change.
+- A store that is a symlink is first resolved to the file it leads to. SQLite keeps
+  the `-wal` beside that file; looking beside the link would miss the latest
+  records, not yet in the store.
 - After reading with `immutable`, it looks at the store's size, its modification
   time and the `-wal` again. If they changed, it drops the result and reads
   again; after three times it answers `store_unreadable`. So an ingest by the GUI
@@ -89,6 +94,11 @@ alone does not decide, because a GUI that bundles an older CLI may be the one th
 ingests, and that does not update `ingest_runs`. There, `note` appears after a
 while without new usage. A store without the table is not `store_outdated`; the
 other two times answer.
+
+A run that read only a part stores new records too. The other two times would then
+advance, and what could not be read would look current. So such a run writes to
+`ingest_runs` when it ended and what `last_ingest_at` was before it began, and the
+times it left do not count.
 
 ### 4. Four tools
 
@@ -190,7 +200,7 @@ What moves to `core/query` has known defects. Each is fixed in its own commit:
    `?` in it gets a different store → an escaped `file:` URI from the function the
    read-only opening uses.
 
-Three more of the same kind turned up during the implementation and were fixed too:
+Four more of the same kind turned up during the implementation and were fixed too:
 
 6. A source that is itself a symlink was not entered and gave zero records → it is
    entered.
@@ -199,14 +209,19 @@ Three more of the same kind turned up during the implementation and were fixed t
 8. A date whose midnight daylight saving skips (Chile and others) was read as 23:00
    of the day before → it begins at its first instant, the clock change
    (`core/calendar`).
+9. Opening the store while another process read it did not wait and could fail with
+   `database is locked` → the waiting time is set first.
 
 The error of 4 is per source: one that cannot be read does not keep the other from
-being ingested.
+being ingested. What was ingested, and the warning about models without a price, is
+reported by a run that fails as well: ingesting is incremental, so no later run
+would.
 
 ## Where the information goes
 
 The server does not communicate. But an answer passes through the agent to the
-provider of the model it runs on, and holds **project paths and session ids**.
+provider of the model it runs on, and holds **project paths and session ids**;
+`get_limits` also the text the API answered with when a limit was hit.
 Prompts and conversations are not in the store and so never in an answer. The
 README says so, and the user chooses whether to register the server.
 

@@ -76,6 +76,19 @@ func Reprice(st store.Store, tbl pricing.Table, dryRun bool) (RepriceResult, err
 // cannot be read, say — does not keep the other from being ingested. The error
 // names the source.
 func Run(st store.Store, roots platform.Roots, tbl pricing.Table, host string, sources map[model.Source]bool) (Result, error) {
+	before, err := st.Freshness()
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := runSources(st, roots, tbl, host, sources)
+	// Only a run that read both sources says the stored data is current.
+	if err == nil && covers(sources, model.SourceCode) && covers(sources, model.SourceCowork) {
+		return res, st.RecordIngestRun(res.FileErrors)
+	}
+	return res, errors.Join(err, st.RecordPartialIngest(before))
+}
+
+func runSources(st store.Store, roots platform.Roots, tbl pricing.Table, host string, sources map[model.Source]bool) (Result, error) {
 	var res Result
 	var errs []error
 	if covers(sources, model.SourceCode) {
@@ -88,14 +101,7 @@ func Run(st store.Store, roots platform.Roots, tbl pricing.Table, host string, s
 			errs = append(errs, fmt.Errorf("%s: %w", model.SourceCowork, err))
 		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return res, err
-	}
-	// Only a run over both sources says the stored data is current.
-	if covers(sources, model.SourceCode) && covers(sources, model.SourceCowork) {
-		return res, st.RecordIngestRun(res.FileErrors)
-	}
-	return res, nil
+	return res, errors.Join(errs...)
 }
 
 // covers reports whether a run restricted to sources reads src; nil is no

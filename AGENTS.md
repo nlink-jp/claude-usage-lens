@@ -185,7 +185,8 @@ docs/{en,ja}/adr/       ADRs (0001 = real-quota calibration, 0002 = MCP server)
 - **`ingest_runs` is written only by a run over both sources that did not fail.**
   Anything else would claim the store is current when it is not. Freshness takes
   the newest of it, the offsets and the rows, because a GUI may bundle an older
-  CLI that does not write it.
+  CLI that does not write it. A run that read only a part calls `RecordPartialIngest`, so that
+  the rows it stored do not count as a sign of being current.
 - **A source root that exists and cannot be read is an error**
   (`collect.WalkRoot`), a missing one is not, and a symlinked one is entered.
 

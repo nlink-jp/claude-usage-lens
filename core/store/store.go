@@ -52,6 +52,14 @@ type Store interface {
 	// new: that is what tells "nothing was used" from "nothing was ingested".
 	RecordIngestRun(fileErrors int) error
 
+	// RecordPartialIngest notes that an ingest which did not read every source
+	// ended now. What it stored is no sign that the store is current, so
+	// Freshness stays at before, read when that ingest began.
+	RecordPartialIngest(before Freshness) error
+
+	// Freshness reports how recent the stored data is.
+	Freshness() (Freshness, error)
+
 	// UpsertLimitEvents idempotently inserts rate-limit events keyed by the
 	// transcript record uuid. Returns the count newly inserted.
 	UpsertLimitEvents(evs []model.LimitEvent) (inserted int, err error)
@@ -129,7 +137,8 @@ CREATE TABLE IF NOT EXISTS ingest_state (
 CREATE TABLE IF NOT EXISTS ingest_runs (
   id          INTEGER PRIMARY KEY CHECK (id = 1),
   finished_at INTEGER NOT NULL,
-  file_errors INTEGER NOT NULL
+  file_errors INTEGER NOT NULL,
+  partial_at  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS limit_events (
@@ -189,8 +198,8 @@ func Open(path string) (Store, error) {
 		return nil, err
 	}
 	for _, pragma := range []string{
+		"PRAGMA busy_timeout=5000", // first: the next one already needs a lock
 		"PRAGMA journal_mode=WAL",
-		"PRAGMA busy_timeout=5000",
 		"PRAGMA synchronous=NORMAL",
 	} {
 		if _, err := db.Exec(pragma); err != nil {
@@ -509,6 +518,25 @@ func (s *sqliteStore) RecordIngestRun(fileErrors int) error {
 	)
 	return err
 }
+
+func (s *sqliteStore) RecordPartialIngest(before Freshness) error {
+	var at int64
+	if !before.LastIngest.IsZero() {
+		at = before.LastIngest.Unix()
+	}
+	// A complete run may have ended meanwhile; the later of the two stands.
+	_, err := s.db.Exec(
+		`INSERT INTO ingest_runs (id, finished_at, file_errors, partial_at) VALUES (1,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET
+		   file_errors=CASE WHEN excluded.finished_at > finished_at THEN excluded.file_errors ELSE file_errors END,
+		   finished_at=max(finished_at, excluded.finished_at),
+		   partial_at=excluded.partial_at`,
+		at, before.FileErrors, time.Now().Unix(),
+	)
+	return err
+}
+
+func (s *sqliteStore) Freshness() (Freshness, error) { return queryFreshness(s.db) }
 
 func (s *sqliteStore) UpsertLimitEvents(evs []model.LimitEvent) (int, error) {
 	if len(evs) == 0 {

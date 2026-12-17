@@ -3,9 +3,11 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -144,11 +146,15 @@ func runIngest(args []string) error {
 	}
 	defer st.Close()
 
-	res, err := ingest.Run(st, roots, pricingTable(cfg), host, sources)
-	if err != nil {
-		return err
+	// A source that fails does not keep the other's records out of the store, so
+	// what was stored is reported either way. The warning about unpriced models
+	// above all: no later run sees those records again.
+	res, runErr := ingest.Run(st, roots, pricingTable(cfg), host, sources)
+	if runErr == nil {
+		fmt.Printf("ingest complete → %s\n", dbPath)
+	} else {
+		fmt.Printf("ingest incomplete → %s\n", dbPath)
 	}
-	fmt.Printf("ingest complete → %s\n", dbPath)
 	fmt.Printf("  files scanned: %d\n", res.FilesScanned)
 	fmt.Printf("  files changed: %d\n", res.FilesChanged)
 	fmt.Printf("  new records:   %d\n", res.NewRecords)
@@ -159,7 +165,7 @@ func runIngest(args []string) error {
 		fmt.Printf("  file errors:   %d (skipped)\n", res.FileErrors)
 	}
 	printUnknownModels(os.Stderr, res.UnknownModels)
-	return nil
+	return runErr
 }
 
 // printUnknownModels warns about models that carry tokens but no price. Without
@@ -675,8 +681,8 @@ func runWatch(args []string) error {
 	// grand totals (records, cost).
 	tick := func() (newRecs, count int, total float64, err error) {
 		res, err := ingest.Run(st, roots, tbl, host, sources)
-		if err != nil {
-			return 0, 0, 0, err
+		if err != nil { // the other source may still have been read
+			fmt.Fprintf(os.Stderr, "ingest: %v\n", err)
 		}
 		recs, err := st.Query(store.Filter{})
 		if err != nil {
@@ -846,18 +852,23 @@ func runDoctor(args []string) error {
 func reportDir(label, dir, osDefault string) {
 	status := "MISSING"
 	entries := 0
-	if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+	found, err := os.ReadDir(dir)
+	switch {
+	case err == nil:
 		status = "ok"
-		if matches, err := filepath.Glob(filepath.Join(dir, "*")); err == nil {
-			entries = len(matches)
-		}
+		entries = len(found)
+	case !errors.Is(err, fs.ErrNotExist):
+		status = "ERROR"
 	}
 	fmt.Printf("  %-7s [%-7s] %s\n", label, status, dir)
 	if dir != osDefault {
 		fmt.Printf("           overridden (OS default: %s)\n", osDefault)
 	}
-	if status == "ok" {
+	switch status {
+	case "ok":
 		fmt.Printf("           %d top-level entr%s\n", entries, plural(entries))
+	case "ERROR":
+		fmt.Printf("           %v\n", err)
 	}
 }
 
