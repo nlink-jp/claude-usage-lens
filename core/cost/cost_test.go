@@ -250,6 +250,41 @@ func TestComputeRecord_Opus55(t *testing.T) {
 	}
 }
 
+// Claude Opus 5.6 and Claude Sonnet 5.6 reproduce their pricing-page rows
+// column by column, in the page's own dollar cells: $4 / $5 / $8 / $0.20 / $20
+// and $2 / $2.50 / $4 / $0.10 / $10. Opus 5.6 has the $8/$40 fast pair with the
+// 0.05× read on top; Sonnet 5.6 has none and bills a fast flag as standard.
+func TestComputeRecord_OpusSonnet56(t *testing.T) {
+	tbl := pricing.Default()
+	const m = 1_000_000
+	inOut := model.Usage{InputTokens: m, OutputTokens: m}
+	cases := []struct {
+		name         string
+		speed        string
+		usage        model.Usage
+		opus, sonnet float64
+	}{
+		{"input", "", model.Usage{InputTokens: m}, 4, 2},
+		{"5m cache write", "", model.Usage{CacheCreation5m: m}, 5, 2.50},
+		{"1h cache write", "", model.Usage{CacheCreation1h: m}, 8, 4},
+		{"cache read", "", model.Usage{CacheReadInputTokens: m}, 0.20, 0.10},
+		{"output", "", model.Usage{OutputTokens: m}, 20, 10},
+		{"fast in/out", pricing.SpeedFast, inOut, 8 + 40, 2 + 10},
+		{"fast cache read", pricing.SpeedFast, model.Usage{CacheReadInputTokens: m}, 0.40, 0.10},
+	}
+	for _, c := range cases {
+		for id, want := range map[string]float64{
+			"claude-opus-5-6": c.opus, "claude-opus-5-6[1m]": c.opus,
+			"claude-sonnet-5-6": c.sonnet, "claude-sonnet-5-6[1m]": c.sonnet,
+		} {
+			rec := model.UsageRecord{Model: id, ServiceTier: "standard", Speed: c.speed, Usage: c.usage}
+			if got := ComputeRecord(rec, tbl).ListPriceUSD; !almostEqual(got, want) {
+				t.Errorf("%s %s: $%v, want $%v", id, c.name, got, want)
+			}
+		}
+	}
+}
+
 // Claude Sonnet 5.5 reproduces its pricing-page row column by column: $2 input,
 // $2.50 / $4 cache writes, $0.10 cache read, $10 output. The read is 0.05× of
 // $2 — footnoted with Opus 5.5 — not Sonnet 5's standard 0.1× ($0.20). It has

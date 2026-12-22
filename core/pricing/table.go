@@ -91,16 +91,16 @@ type Table map[string]Rates
 // multiplier has footnoted exceptions on Anthropic's pricing page: Claude
 // Fable 5.2 / 5.1 and Claude Mythos 5.2 / 5.1 charge cache reads at 0.025×
 // ($0.20/MTok against 5.2's $8 base, $0.25/MTok against 5.1's $10 base), and
-// Claude Opus 5.5 and Claude Sonnet 5.5 at 0.05×
+// Claude Opus 5.6 / 5.5 and Claude Sonnet 5.6 / 5.5 at 0.05×
 // ($0.20/MTok against a $4 base, $0.10/MTok against a $2 base). Those
 // exceptions are what make the multiplier a per-model field rather than a
 // constant — see withCacheRead.
 const (
-	cacheReadMult             = 0.10
-	cacheReadMultFable51Up    = 0.025 // Fable / Mythos 5.1 and 5.2
-	cacheReadMultOpusSonnet55 = 0.05
-	cacheWrite5mMult          = 1.25
-	cacheWrite1hMult          = 2.00
+	cacheReadMult               = 0.10
+	cacheReadMultFable51Up      = 0.025 // Fable / Mythos 5.1 and 5.2
+	cacheReadMultOpusSonnet55Up = 0.05  // Opus / Sonnet 5.5 and 5.6
+	cacheWrite5mMult            = 1.25
+	cacheWrite1hMult            = 2.00
 )
 
 // webSearchPerReq is Anthropic's web-search charge: $10 per 1,000 searches =
@@ -130,7 +130,7 @@ func rates(input, output float64) Rates {
 
 // withFast marks a model as fast-mode capable at the given premium prices.
 // The fast pair is per model: $16/$80 on Fable 5.2 / Mythos 5.2, $8/$40 on
-// Opus 5.5, $10/$50 on Opus 5 / 4.8.
+// Opus 5.6 / 5.5, $10/$50 on Opus 5 / 4.8.
 func withFast(r Rates, input, output float64) Rates {
 	r.FastInputPerMTok = input
 	r.FastOutputPerMTok = output
@@ -139,7 +139,7 @@ func withFast(r Rates, input, output float64) Rates {
 
 // withCacheRead overrides the cache-read multiplier for a model whose reads are
 // priced off the standard 0.1× (Claude Fable / Mythos 5.2 and 5.1 at 0.025×,
-// Claude Opus 5.5 / Sonnet 5.5 at 0.05×). The write multipliers and everything
+// Claude Opus 5.6 / 5.5 and Sonnet 5.6 / 5.5 at 0.05×). The write multipliers and everything
 // else stay as rates() set them.
 func withCacheRead(r Rates, mult float64) Rates {
 	r.CacheReadMultiplier = mult
@@ -159,7 +159,7 @@ func withLongContext(r Rates, threshold int64, input, output float64) Rates {
 // VerifiedOn is the date the built-in table was last checked, column by column
 // and footnotes included, against Anthropic's pricing page. `models` prints it
 // so a reader can judge how stale the table may be.
-const VerifiedOn = "2026-11-10"
+const VerifiedOn = "2026-12-22"
 
 // Default returns the built-in rate table.
 //
@@ -181,9 +181,15 @@ const VerifiedOn = "2026-11-10"
 // multipliers are the standard ones in both tiers ($0.125 / $0.20 / $0.01
 // under the threshold, $0.625 / $1 / $0.05 over it). It has no fast tier.
 //
+// Claude Opus 5.6 and Claude Sonnet 5.6 carry the same prices as Opus 5.5 and
+// Sonnet 5.5, column by column and footnote included. Opus 5.6 has the same
+// $8/$40 fast pair; the page offers it on Claude Models on Google Cloud only,
+// but a record says it ran fast, not where, so the published pair applies to
+// any that does. Sonnet 5.6 has no fast tier.
+//
 // Claude Opus 5.5 is priced below Opus 5: $4/$20 with cache reads at 0.05×
 // ($0.20/MTok, footnoted) and a $8/$40 fast tier. Neither the read multiplier
-// nor the fast pair matches any other entry, so copying Opus 5 would be wrong
+// nor the fast pair matches any earlier entry, so copying Opus 5 would be wrong
 // on three terms.
 //
 // Claude Fable 5.2 / Mythos 5.2 are priced below 5.1: $8/$40, cache reads at
@@ -208,9 +214,12 @@ const VerifiedOn = "2026-11-10"
 // to $3/$15 will not occur, so $2/$10 is the standard price.
 //
 // Fast mode (`speed: "fast"`) is a premium tier offered on Fable 5.2 / Mythos
-// 5.2 ($16/$80), Opus 5.5 ($8/$40) and Opus 5 / Opus 4.8 ($10/$50) only. Opus 4.7 rejects the request outright
-// and Opus 4.6 silently serves it at standard speed and standard rates, so
-// neither carries fast prices here — a fast-flagged record on any other model bills as standard.
+// 5.2 ($16/$80), Opus 5.6 / 5.5 ($8/$40) and Opus 5 ($10/$50). Opus 4.8 had it
+// at $10/$50 too; the page no longer lists that row, and the pair stays here so
+// that reprice does not halve the fast turns recorded while it was offered.
+// Opus 4.7 rejects the request outright and Opus 4.6 silently serves it at
+// standard speed and standard rates, so neither carries fast prices here — a
+// fast-flagged record on any other model bills as standard.
 func Default() Table {
 	return Table{
 		// Fable / Mythos tier — 5.1 and 5.2 have the cheaper cache reads, and
@@ -221,15 +230,17 @@ func Default() Table {
 		"claude-mythos-5-1": withCacheRead(rates(10, 50), cacheReadMultFable51Up),
 		"claude-fable-5":    rates(10, 50),
 		"claude-mythos-5":   rates(10, 50),
-		// Opus tier — 5.5, 5 and 4.8 additionally offer fast mode.
-		"claude-opus-5-5": withFast(withCacheRead(rates(4, 20), cacheReadMultOpusSonnet55), 8, 40),
+		// Opus tier — 5.6, 5.5, 5 and 4.8 additionally have fast prices.
+		"claude-opus-5-6": withFast(withCacheRead(rates(4, 20), cacheReadMultOpusSonnet55Up), 8, 40),
+		"claude-opus-5-5": withFast(withCacheRead(rates(4, 20), cacheReadMultOpusSonnet55Up), 8, 40),
 		"claude-opus-5":   withFast(rates(5, 25), 10, 50),
 		"claude-opus-4-8": withFast(rates(5, 25), 10, 50),
 		"claude-opus-4-7": rates(5, 25),
 		"claude-opus-4-6": rates(5, 25),
 		"claude-opus-4-5": rates(5, 25),
 		// Sonnet tier
-		"claude-sonnet-5-5": withCacheRead(rates(2, 10), cacheReadMultOpusSonnet55),
+		"claude-sonnet-5-6": withCacheRead(rates(2, 10), cacheReadMultOpusSonnet55Up),
+		"claude-sonnet-5-5": withCacheRead(rates(2, 10), cacheReadMultOpusSonnet55Up),
 		"claude-sonnet-5":   rates(2, 10),
 		"claude-sonnet-4-6": rates(3, 15),
 		"claude-sonnet-4-5": rates(3, 15),

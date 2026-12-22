@@ -5,6 +5,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`claude-opus-5-6` and `claude-sonnet-5-6` were priced at $0.** Claude Opus
+  5.6 and Claude Sonnet 5.6 were absent from the rate table, so their turns were
+  stored at $0 — the gap each new model has opened. They carry the prices of
+  Opus 5.5 and Sonnet 5.5: **$4 / $20** and **$2 / $10** per 1M tokens, cache
+  writes at the standard multipliers and cache reads at the footnoted **0.05×**
+  ($0.20 and $0.10 / MTok). Opus 5.6 has the same **$8 / $40** fast tier;
+  Sonnet 5.6 has none. Run `claude-usage-lens reprice` once after upgrading to
+  recompute the rows already stored at $0.
+
+### Changed
+
+- Every other row was re-checked against the pricing page and is unchanged
+  (`models` footer: 2026-12-22). The page no longer lists fast mode for Opus
+  4.8; its $10 / $50 stays in the table for the turns already recorded.
+
 ## [0.10.0] - 2026-12-17
 
 ### Added
